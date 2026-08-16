@@ -1,7 +1,17 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="Kamu AI Agent")
+from backend.routers.documents import router as documents_router
+from backend.routers.ai import router as ai_router
 
+app = FastAPI(
+    title="Kamu AI Agent",
+    description="Kamu evrak ve yazışma süreçleri için akıllı agent sistemi",
+    version="1.0.0"
+)
+
+
+app.include_router(documents_router)
+app.include_router(ai_router)
 
 @app.get("/")
 def root():
@@ -11,7 +21,7 @@ def root():
 
 
 @app.get("/health")
-def health():
+def health_check():
     return {
         "status": "ok"
     }
