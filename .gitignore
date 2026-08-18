@@ -4,3 +4,5 @@ __pycache__/
 .env
 *.log
 .vscode/
+data/knowledge/kilavuz.pdf
+data/knowledge/kilavuz_index.db
