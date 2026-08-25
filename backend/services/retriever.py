@@ -43,11 +43,13 @@ class KnowledgeRetriever:
 
     # Kılavuzdaki temel resmî başlıklar ve kritik kural öbekleri
     SECTION_KEYWORDS = [
-        "konu", "ek", "sayı", "tarih", "muhatap", "ilgi", "metin", "imza",
-        "dağıtım", "olur", "paraf", "koordinasyon", "doğrulama", "iletişim",
-        "gizlilik", "süreli", "sayfa numarası", "üstveri", "çoğaltılması",
+        "konu", "ek", "sayı", "sayi", "tarih", "muhatap", "ilgi", "metin", "imza",
+        "dağıtım", "dagitim", "olur", "onay", "paraf", "koordinasyon", "doğrulama",
+        "dogrulama", "iletişim", "iletisim", "gizlilik", "süreli", "sureli",
+        "sayfa numarası", "sayfa", "üstveri", "ustveri", "çoğaltılması", "cogaltilmasi",
         "elektronik ortam", "fiziksel ortam", "iade", "tekit", "uygun yazılmayan",
-        "logo", "yazı tipi", "yazı alanı", "başlık", "e-mühür", "arz", "rica"
+        "logo", "yazı tipi", "yazi tipi", "yazı alanı", "yazi alani", "başlık", "baslik",
+        "e-mühür", "e-muhur", "arz", "rica", "adına", "adina", "yetki devri"
     ]
 
     CRITICAL_PHRASES = [
@@ -57,7 +59,8 @@ class KnowledgeRetriever:
         "imza yetkisi", "yetki devri", "uygun yazılmayan",
         "dağıtım listesi", "sayfa numarası", "kurumsal logo",
         "yazı tipi", "harf büyüklüğü", "yazı alanı", "olur yazısı",
-        "konu", "konu alanı", "ek alanı", "ek"
+        "konu alanı", "ek alanı", "adına imza", "koordinasyon",
+        "doğrulama bilgileri", "belgenin iadesi", "belgenin çoğaltılması"
     ]
 
     def __init__(
@@ -93,7 +96,6 @@ class KnowledgeRetriever:
         has_kamu_term = any(k in trimmed.lower() for k in self.SECTION_KEYWORDS)
         if not has_kamu_term:
             no_symbols = re.sub(r"[^\w\s]", "", trimmed).strip()
-            # Eğer 2 kelimeden azsa ve kamu terimi yoksa
             words = no_symbols.split()
             if len(words) <= 2 and not any(w.lower() in self.SECTION_KEYWORDS for w in words):
                 return True
@@ -150,9 +152,8 @@ class KnowledgeRetriever:
         # 1. Başlıkta sorgu terimi geçme oranı (+8 puan / terim)
         for token in meaningful_tokens:
             token_norm = normalize_turkish_text(token)
-            # Tam kelime olarak veya başlıkta geçiyor mu?
             if re.search(r'\b' + re.escape(token_norm) + r'\b', title_norm):
-                boost += 12.0
+                boost += 14.0
             elif token_norm in title_norm:
                 boost += 8.0
 
@@ -162,14 +163,14 @@ class KnowledgeRetriever:
                 if re.search(r'\b' + re.escape(sec_kw) + r'\b', title_norm):
                     boost += 18.0
 
-        # 3. Kritik kural öbekleri sorguda ve içerikte/başlıkta birlikte geçiyor mu? (+10-15 puan)
+        # 3. Kritik kural öbekleri sorguda ve içerikte/başlıkta birlikte geçiyor mu?
         for phrase in self.CRITICAL_PHRASES:
             phrase_norm = normalize_turkish_text(phrase)
             if phrase_norm in query_norm:
                 if phrase_norm in title_norm:
-                    boost += 15.0
+                    boost += 16.0
                 elif phrase_norm in content_norm:
-                    boost += 6.0
+                    boost += 8.0
 
         # 4. İki veya daha fazla kelimelik doğrudan alt başlık örtüşmesi
         if "arz" in query_norm and "rica" in query_norm:
@@ -182,10 +183,11 @@ class KnowledgeRetriever:
         self,
         query: str,
         top_k: int = settings.RAG_TOP_K,
-        candidate_limit: int = 15
+        candidate_limit: int = 15,
+        threshold: float = settings.RAG_SCORE_THRESHOLD
     ) -> list[RetrievedChunk]:
         """
-        Kullanıcı sorusuna en uygun kılavuz chunk'larını 2 aşamalı (FTS5 + ReRank) döner.
+        Kullanıcı sorusuna en uygun kılavuz chunk'larını 2 aşamalı (FTS5 + ReRank + Eşik Filtresi) döner.
         """
         if not query or not query.strip():
             return []
@@ -236,27 +238,32 @@ class KnowledgeRetriever:
             conn.close()
             return []
 
-        # 3. Re-ranking adımı
+        # 3. Re-ranking ve Eşik Filtresi
         scored_candidates = []
         for row in rows:
             final_score = self._rerank_chunk(row, query, meaningful_tokens)
-            scored_candidates.append((
-                final_score,
-                RetrievedChunk(
-                    chunk_id=row["chunk_id"],
-                    source=row["source"],
-                    section_number=row["section_number"],
-                    section_title=row["section_title"],
-                    page_start=row["page_start"],
-                    page_end=row["page_end"],
-                    content=row["content"],
-                    score=final_score
-                )
-            ))
+            # Eşik kontrolü: Sadece skoru eşikten daha iyi (daha düşük) olanları kabul et
+            if final_score <= threshold:
+                scored_candidates.append((
+                    final_score,
+                    RetrievedChunk(
+                        chunk_id=row["chunk_id"],
+                        source=row["source"],
+                        section_number=row["section_number"],
+                        section_title=row["section_title"],
+                        page_start=row["page_start"],
+                        page_end=row["page_end"],
+                        content=row["content"],
+                        score=final_score
+                    )
+                ))
+
+        conn.close()
+
+        if not scored_candidates:
+            return []
 
         # En iyi skora göre sırala (en düşük değer en iyi)
         scored_candidates.sort(key=lambda x: x[0])
-        results = [chunk for _, chunk in scored_candidates[:top_k]]
+        return [chunk for _, chunk in scored_candidates[:top_k]]
 
-        conn.close()
-        return results

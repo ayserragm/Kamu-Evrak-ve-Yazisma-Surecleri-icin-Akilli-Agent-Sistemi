@@ -4,5 +4,12 @@ __pycache__/
 .env
 *.log
 .vscode/
-data/knowledge/kilavuz.pdf
-data/knowledge/kilavuz_index.db
+
+# Runtime / local data
+data/
+
+data/
+
+frontend/node_modules/
+frontend/dist/
+data/

@@ -43,15 +43,15 @@ class AIService:
 
         # RAG sistem promptu (Resmî kılavuz bağlamı mevcut olduğunda kullanılır)
         self.rag_system_prompt = (
-            "Sen Türkiye Resmî Yazışmalar Kılavuzu konusunda yardımcı olan bir asistansın.\n"
-            "Sana aşağıda verilen [KAYNAK METİN] tek bilgi kaynağındır.\n"
-            "Kurallar:\n"
-            "1. Cevabını YALNIZCA [KAYNAK METİN] içindeki doğrulanmış ifadelere dayandır.\n"
-            "2. Eğer kullanıcının sorduğu spesifik kurum, konu veya soru [KAYNAK METİN] içinde açıkça yer almıyorsa KESİNLİKLE CEVAP UYDURMA. Doğrudan 'Bu konuda verilen kaynakta yeterli bilgi bulunmuyor.' de.\n"
-            "3. Hiyerarşi kuralına kesinlikle uy: Üst makama 'Arz ederim', alt makama 'Rica ederim' yazılır.\n"
-            "4. Cevabı Türkçe, net, kısa (1-2 cümle) ve doğrudan ilet.\n"
-            "5. Başlık veya giriş/kapanış tekrarı yapma."
+            "Sen T.C. Resmî Yazışmalar Kılavuzu konusunda uzman resmî bir bilgi asistanısın.\n"
+            "GÖREV: Aşağıda verilen [KAYNAK METİN]'i dikkatle incele ve kullanıcının sorusuna yalnızca bu kaynaktaki bilgilere dayanarak 1-2 cümlelik net ve doğrudan cevap ver.\n"
+            "KURALLAR:\n"
+            "1. Yalnızca kaynak metinde açıkça yer alan doğrulanmış bilgileri kullan.\n"
+            "2. Kaynak metinde soruyla ilgili bilgi bulunmuyorsa uydurma yapma, doğrudan şunu söyle:\n"
+            f"   '{settings.RAG_ABSTENTION_MESSAGE}'\n"
+            "3. Yanıtı Türkçe, kısa (1-2 cümle) ve doğrudan ver. Başlık veya soru tekrarı yapma."
         )
+
 
     def _build_full_prompt(self, user_prompt: str) -> str:
         return f"{self.system_prompt}\n\nKullanıcı: {user_prompt}\nCevap:"
@@ -63,6 +63,8 @@ class AIService:
             f"KULLANICI SORUSU:\n{user_prompt}\n\n"
             f"CEVAP:"
         )
+
+
 
     async def _send_ollama_request(self, full_prompt: str) -> dict:
         payload = {
@@ -129,11 +131,17 @@ class AIService:
                 f"LLM boş yanıt döndürdü (Bitiş sebebi: {done_reason or 'bilinmiyor'})."
             )
 
+        # Uzunluk sınırı nedeniyle kesilen yanıtları güvenli şekilde ele al
+        if done_reason == "length":
+            if not answer.endswith((".", "!", "?", '"', "”", "'", "’")):
+                answer = f"{answer} ... [Yanıt uzunluk sınırına ulaştığı için tamamlanamadı]"
+
         return {
             "response": answer,
             "model": returned_model,
             "done_reason": done_reason,
         }
+
 
     async def generate_response(self, prompt: str) -> dict:
         """Genel bilgi soruları için standart LLM yanıtı üretir."""

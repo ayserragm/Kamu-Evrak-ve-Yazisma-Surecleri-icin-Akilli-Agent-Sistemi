@@ -32,7 +32,10 @@ async def chat(request: AIRequest):
             sources=result.get("sources", []),
             model=result.get("model"),
             done_reason=result.get("done_reason"),
+            is_grounded=result.get("is_grounded", False),
+            confidence=result.get("confidence", "unsupported"),
         )
+
     except OllamaConnectionError as exc:
         raise HTTPException(status_code=503, detail=str(exc))
     except OllamaTimeoutError as exc:
